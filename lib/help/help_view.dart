@@ -49,29 +49,51 @@ const _topics = <_Topic>[
       'HQ mostly only reads. The few things it can change — app switches, agent codes, blog posts, uploads — always '
           'show a confirm screen saying exactly what happens, then ask for Touch ID, then write a line to the action log '
           '(~/Library/Application Support/gemstok_hq/actions.log).'),
-  // ---- people
-  _Topic('People', 'Today', 'Sign-ups, active people, credits bought and stones listed — today and the last 7 days. '
+  _Topic('Everyday', 'Finding a page fast (⌘K)',
+      'Press ⌘K anywhere (or click Search under Today), type a few letters, press Enter. It also finds things INSIDE pages: '
+          '"zoho" or "domain" → Renewals, "qr" → Leads, "tabs" → Blogs, "restore" → Restore requests.',
+      doHere: [
+        '↑ ↓ choose, Enter opens, Esc closes.',
+        'Rest the mouse on any sidebar item for a second to see what that page shows.',
+        'Today starts with "Needs you": buttons straight to waiting restore requests, reports, renewals and unsaved blog writing.',
+      ]),
+  _Topic('Everyday', 'HQ Mini (the Android phone)',
+      'A small HQ for the phone: Today (what needs you), Messages (everyone in an app), Blogs (write, pictures, publish), '
+          'Leads (clicks + who joined) and Find a person (basics + stones). Plus alerts about every 15 minutes: '
+          'new sign-ups, restore requests, reports — counts only, no names.',
+      doHere: [
+        'Build + put it on the phone:  ./tool/build_mini.sh  (phone on USB with USB debugging, or send it the APK).',
+        'On the phone: Settings → Databases (Gemstok, ManiKVault data, IntoGemology, Gemmit) and Keys (broadcast, blog admin) — you type them there.',
+        'Lead names: here in Leads → "Names to phone" → on the phone Leads → Copy names from Mac.',
+        'Opens only with fingerprint / face; locks when you leave the app or after 5 minutes. No screenshots.',
+        'Phone lost? Change the hq_reader passwords, the broadcast key and the blog admin password, then type the new ones here.',
+      ]),
+  // ---- users
+  _Topic('Talk', 'Messages', 'Send a message as Gemstok Team (GSM-000001) into the apps\' chat — all apps or one, everyone or people you pick.',
+      doHere: ['Preview first, then Send (Touch ID). Every send is kept in the history below.'],
+      needs: 'Settings → Other services → Broadcast key'),
+  _Topic('Users', 'Today', 'Sign-ups, active people, credits bought and stones listed — today and the last 7 days. '
       'Warnings about renewals due soon appear at the top.', from: 'Gemstok + ManiKVault data databases'),
-  _Topic('People', 'Joining', 'Sign-ups per day / week, by app and by sign-in type (Apple, Google, Email). '
+  _Topic('Users', 'Sign-ups', 'Sign-ups per day / week, by app and by sign-in type (Apple, Google, Email). '
       '"guessed" = the app was guessed from the first app open, until the apps record it at sign-up.',
       from: 'Gemstok · members, member_signup, login_history'),
-  _Topic('People', 'Using', 'Who opened each app in the last 24 hours, 7 and 30 days.', from: 'Gemstok · login_history',
+  _Topic('Users', 'Active people', 'Who opened each app in the last 24 hours, 7 and 30 days.', from: 'Gemstok · login_history',
       needs: 'ManiKVault / Gem Broker count an app open only on Browse / Market until app change 1 ships.'),
-  _Topic('People', 'Staying', 'Of the people who joined in a week, how many came back in their first week.',
+  _Topic('Users', 'Coming back', 'Of the people who joined in a week, how many came back in their first week.',
       from: 'Gemstok · members, login_history'),
-  _Topic('People', 'Doing', 'Market stones, boosts, credits, chats started, Gemmit posts and circles, follows, '
+  _Topic('Users', 'What they do', 'Market stones, boosts, credits, chats started, Gemmit posts and circles, follows, '
       'Quvlet videos, TraceGems records, website sign-ups.', from: 'all 8 databases (counts only)'),
-  _Topic('People', 'People', 'Look up one person by Gemstok ID or username: name, joined, apps used, last seen, tier, stones.',
+  _Topic('Users', 'Find a person', 'Look up one person by Gemstok ID or username: name, joined, apps used, last seen, tier, stones.',
       doHere: ['Type GSM-… or a username and press Enter.'], from: 'Gemstok + ManiKVault data'),
   // ---- inbox
-  _Topic('Inbox', 'Reports', 'Everything people report from the apps: traders, stones, posts — with the reason and who reported.',
+  _Topic('Talk', 'Reports', 'Everything people report from the apps: traders, stones, posts — with the reason and who reported.',
       from: 'Gemstok · trader_reports, ManiKVault · stone_reports, Gemmit · post_reports'),
-  _Topic('Inbox', 'Restore requests', 'A deleted member signed in again with the same email (new TEMP- id) and asked, '
+  _Topic('Talk', 'Restore requests', 'A deleted member signed in again with the same email (new TEMP- id) and asked, '
       'with their rejoin PIN, for their old GSM id back. HQ only shows them — old GSM → new TEMP id, how long waiting.',
       doHere: ['Copy approve line → Gemstok SQL Editor → paste → Run → Refresh here.',
         'Copy reject line → change "reason here" → Run.', 'Count of waiting ones shows on Today.'],
       from: 'Gemstok · restore_requests (no note, emails, PINs or names)'),
-  _Topic('Inbox', 'Ideas', 'The idea pool. Each idea gets a number (IDEA-0001) and ONE credited member, linked by their '
+  _Topic('Talk', 'Ideas', 'The idea pool. Each idea gets a number (IDEA-0001) and ONE credited member, linked by their '
       'Gemstok member id — so it stays with them even if their GSM/TEMP id changes (a restore).',
       doHere: ['Type the idea → if it looks like one already in the pool, press "Same idea → add as also suggested" '
           '(they\'re recorded, no second credit).', 'Pick who suggested it from the member list (free text can\'t be credited).',
@@ -80,12 +102,12 @@ const _topics = <_Topic>[
         'Bin icon = delete: moved to ideas/removed_ideas.json, number never reused. Not for credited ideas.'],
       from: 'gemstok_hq/ideas/ideas.json (only on this Mac) + Gemstok member names'),
   // ---- business
-  _Topic('Business', 'Money', 'Credit packs bought in the stores (real vs test), App Store money after Apple\'s cut, '
+  _Topic('Grow', 'Money', 'Credit packs bought in the stores (real vs test), App Store money after Apple\'s cut, '
       'in-app purchases, AdMob earnings.', from: 'Gemstok · store_purchases, App Store Connect, AdMob',
       needs: 'App Store Connect and AdMob keys (Settings → Other services).'),
-  _Topic('Business', 'Downloads', 'iPhone downloads and updates, Android installs, uninstalls and active devices, store reviews.',
+  _Topic('Grow', 'Downloads', 'iPhone downloads and updates, Android installs, uninstalls and active devices, store reviews.',
       from: 'App Store Connect, Google Play reports', needs: 'App Store Connect + Google Play keys.'),
-  _Topic('Business', 'Leads', 'Your campaign links and QR codes — one per place (flyer, gem fair, WhatsApp group) or per person.',
+  _Topic('Grow', 'Leads', 'Your campaign links and QR codes — one per place (flyer, gem fair, WhatsApp group) or per person.',
       doHere: [
         'For a place / For a person → name → Create link. Save QR for print makes a print-ready picture.',
         'Several people at once: paste one name per line.',
@@ -95,28 +117,28 @@ const _topics = <_Topic>[
       ],
       from: 'IntoGemology · campaign_visits (clicks), Gemstok · member_signup + agent_referrals',
       needs: 'Sign-ups per campaign appear once the apps send the tag / scan the QR (app updates).'),
-  _Topic('Business', 'Blogs', 'Write, publish, unpublish and delete posts on the 5 blogs (intoGEMOLOGY, gemstok.com, '
+  _Topic('Grow', 'Blogs', 'Write, publish, unpublish and delete posts on the 5 blogs (intoGEMOLOGY, gemstok.com, '
       'ManiKVault, Quvlet, Gemmit).', doHere: [
         '+ New post → title, category, picture (Upload picture…), content in HTML → tick Published → Create.',
         'Every save / delete / upload asks for Touch ID.',
       ], needs: 'Settings → Other services → Blog admin (the blog-admin e-mail + password).'),
-  _Topic('Business', 'Websites', 'Visitors, page views and blocked threats per website.', from: 'Cloudflare',
+  _Topic('Grow', 'Websites', 'Visitors, page views and blocked threats per website.', from: 'Cloudflare',
       needs: 'Cloudflare token.'),
   // ---- system
-  _Topic('System', 'Renewals', 'Everything that expires: the Apple sign-in secret (6 months), Apple Developer membership, '
+  _Topic('Keep running', 'Renewals', 'Everything that expires: the Apple sign-in secret (6 months), Apple Developer membership, '
       'tokens. Countdown, and a warning on Today 30 days before.',
       doHere: ['Renewed today, or Set the date it was made…', 'Apple secret: Read the date from the secret… (not saved).']),
-  _Topic('System', 'Releases', 'Per app: the version in its project on this Mac vs the versions people really use, '
+  _Topic('Keep running', 'Releases', 'Per app: the version in its project on this Mac vs the versions people really use, '
       'and your planned updates with checklists.', from: 'pubspec.yaml on this Mac + Gemstok · login_history',
       doHere: ['+ Plan an update → add checklist items → move the status to Live when it\'s out.']),
-  _Topic('System', 'Servers', 'Each Supabase project (Active / PAUSED), edge functions, logs, cron jobs, keep-alive pings, '
+  _Topic('Keep running', 'Servers', 'Each Supabase project (Active / PAUSED), edge functions, logs, cron jobs, keep-alive pings, '
       'and the app switches (maintenance mode, minimum version).',
       needs: 'Supabase access tokens for status/functions/logs; Actions login for the app switches.'),
-  _Topic('System', 'Storage', 'Small pies: each database\'s size against its 500 MB. Click one for what fills it. '
+  _Topic('Keep running', 'Storage', 'Small pies: each database\'s size against its 500 MB. Click one for what fills it. '
       'Below: photo storage (Cloudflare R2) against 10 GB.', from: 'each database, Cloudflare R2 analytics'),
-  _Topic('System', 'ASK', 'Save a question with today\'s numbers attached. Then say "answer" in the Claude chat — '
+  _Topic('Other', 'ASK', 'Save a question with today\'s numbers attached. Then say "answer" in the Claude chat — '
       'the answer appears here.', from: 'gemstok_hq/ask/ (only on this Mac)'),
-  _Topic('System', 'Settings', 'Keys and logins (Keychain only), How to use HQ, and Recovery.',
+  _Topic('Other', 'Settings', 'Keys and logins (Keychain only), How to use HQ, and Recovery.',
       doHere: ['Each database: Add → pooler host + that database\'s hq_reader password → Check.',
         'Show (Touch ID) reveals a saved password for 30 seconds.']),
 ];

@@ -30,7 +30,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       data: data,
       queries: const [
         Q.traderReports, Q.mkvStoneReports, Q.gemmitPostReports,
-        Q.traderReportDetails, Q.stoneReportDetails, Q.postReportDetails, Q.memberNames,
+        Q.traderReportDetails, Q.stoneReportDetails, Q.stoneReportGuests, Q.postReportDetails, Q.memberNames,
       ],
       body: () {
         final all = data.rows(Q.traderReports);
@@ -96,9 +96,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
   List<Widget> _stoneReports(HqData data) {
     final rows = data.rows(Q.mkvStoneReports);
     final det = _byId(data.rows(Q.stoneReportDetails));
+    final guests = _byId(data.rows(Q.stoneReportGuests)); // not signed in → phone
     return [
       const Heading('Reports about Market stones',
-          note: 'ManiKVault data · stone_reports. 3+ open reports hide a stone from the Market automatically.'),
+          note: 'ManiKVault data · stone_reports. 3+ open reports FROM MEMBERS hide a stone from the Market '
+              'automatically. Guest reports (phone shown) never hide a stone — you decide.'),
       if (rows == null)
         const NotConnectedCard(label: 'Stone reports', project: 'ManiKVault data')
       else
@@ -112,7 +114,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 [
                   '${r['stone_mkv_id'] ?? '–'}',
                   '${r['reason']}',
-                  _who(data, det[r['id']]?['reporter_id']),
+                  guests[r['id']] != null
+                      ? 'Guest · ${guests[r['id']]!['guest_phone']}'
+                      : _who(data, det[r['id']]?['reporter_id']),
                   _who(data, det[r['id']]?['seller_id']),
                   _text(det[r['id']]?['details'], det[r['id']]?['admin_note']),
                   '${r['status']}',

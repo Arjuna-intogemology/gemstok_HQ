@@ -183,6 +183,14 @@ class StoresAndAds extends StatelessWidget {
       Bars(items: [for (final e in perDay.entries) (fmtDay(e.key), e.value)], height: 90),
       const SizedBox(height: 12),
       SimpleTable(header: const ['App', 'Installs', 'Uninstalls', 'Active devices', 'Latest day'], rows: rows),
+      if (s.playFiles != null || s.playFilesError != null) ...[
+        const SizedBox(height: 10),
+        NoteBox(
+          color: HqColors.warn,
+          text: 'No install report found. HQ looks for ${s.playLookedFor}. '
+              '${s.playFilesError != null ? 'Listing the bucket failed: ${s.playFilesError}' : s.playFiles!.isEmpty ? 'The bucket is EMPTY for this service account — check the bucket name in Settings, and that the account was invited in Play Console with "View app information and download bulk reports" (it can take up to 24 h after inviting).' : 'What the bucket has (first ${s.playFiles!.length > 12 ? 12 : s.playFiles!.length}): ${s.playFiles!.take(12).join(' · ')}'}',
+        ),
+      ],
       if (days > 45)
         Text('Play reports: HQ loads this month and last month.', style: jost(12, color: HqColors.muted)),
     ]);

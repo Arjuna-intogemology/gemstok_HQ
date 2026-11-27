@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_theme.dart';
 import '../ask/ask_screen.dart';
@@ -17,6 +18,7 @@ import '../screens/money_screen.dart';
 import '../screens/people_screen.dart';
 import '../screens/reports_screen.dart';
 import '../screens/restores_screen.dart';
+import '../messages/messages_screen.dart';
 import '../screens/servers_screen.dart';
 import '../screens/storage_screen.dart';
 import '../screens/today_screen.dart';
@@ -25,6 +27,7 @@ import '../screens/websites_screen.dart';
 import '../servers/servers_data.dart';
 import '../services/services_data.dart';
 import '../settings/settings_screen.dart';
+import 'quick_search.dart';
 import 'sections.dart';
 
 /// Sidebar + the open section. Built fresh on every unlock; owns the cache (HqData),
@@ -53,8 +56,26 @@ class _HqShellState extends State<HqShell> {
     super.dispose();
   }
 
+  void _go(HqSection s) => setState(() {
+        _open = s;
+        if (s.group != null) _openGroups.add(s.group!);
+      });
+
+  Future<void> _search() async {
+    final s = await QuickSearch.open(context);
+    if (s != null) _go(s);
+  }
+
   @override
   Widget build(BuildContext context) {
+    // ⌘K anywhere in HQ → quick search
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _search},
+      child: Focus(autofocus: true, child: _scaffold()),
+    );
+  }
+
+  Widget _scaffold() {
     return Scaffold(
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -88,6 +109,8 @@ class _HqShellState extends State<HqShell> {
               ]),
             ),
             _home(),
+            const SizedBox(height: 8),
+            _searchButton(),
             const SizedBox(height: 6),
             // the list scrolls when the window is short; ASK, Settings and Lock stay at the bottom
             Expanded(
@@ -154,7 +177,7 @@ class _HqShellState extends State<HqShell> {
   }.toList();
 
   /// Which groups are open. Static, so it stays as you left it after HQ locks and unlocks.
-  static final _openGroups = <String>{'People'};
+  static final _openGroups = <String>{'Users'};
 
   /// The group of the page you're on is always shown open.
   bool _isOpen(String g) => _openGroups.contains(g) || _open.group == g;
@@ -212,16 +235,38 @@ class _HqShellState extends State<HqShell> {
         ),
       );
 
+  /// "Search  ⌘K" under Today.
+  Widget _searchButton() => InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: _search,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: HqColors.surface,
+            border: Border.all(color: HqColors.line),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(children: [
+            const Icon(Icons.search, size: 16, color: HqColors.muted),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Search', style: jost(13, color: HqColors.muted))),
+            Text('⌘K', style: jost(12, weight: 600, color: HqColors.muted)),
+          ]),
+        ),
+      );
+
   Widget _item(HqSection s) {
     final selected = s == _open;
     final dim = !s.ready;
     final claude = s == HqSection.ask;
-    return InkWell(
+    final color = claude ? HqColors.claude : (dim ? HqColors.muted.withValues(alpha: 0.6) : HqColors.ink);
+    return Tooltip(
+      message: s.about,
+      waitDuration: const Duration(milliseconds: 700),
+      preferBelow: false,
+      child: InkWell(
       borderRadius: BorderRadius.circular(8),
-      onTap: () => setState(() {
-        _open = s;
-        if (s.group != null) _openGroups.add(s.group!);
-      }),
+      onTap: () => _go(s),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
@@ -229,12 +274,16 @@ class _HqShellState extends State<HqShell> {
           border: claude && selected ? Border.all(color: HqColors.claude) : null,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Text(
-          s.label,
-          style: jost(14,
-              weight: selected || claude ? 600.0 : 450.0,
-              color: claude ? HqColors.claude : (dim ? HqColors.muted.withValues(alpha: 0.6) : HqColors.ink)),
-        ),
+        child: Row(children: [
+          Icon(s.icon, size: 16, color: selected || claude ? color : HqColors.muted),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(s.label,
+                overflow: TextOverflow.ellipsis,
+                style: jost(14, weight: selected || claude ? 600.0 : 450.0, color: color)),
+          ),
+        ]),
+      ),
       ),
     );
   }
@@ -244,7 +293,7 @@ class _HqShellState extends State<HqShell> {
             data: _data,
             onOpenRenewals: () => setState(() {
                   _open = HqSection.renewals;
-                  _openGroups.add('System');
+                  _openGroups.add('Keep running');
                 }),
             onOpenSection: (sec) => setState(() {
                   _open = sec;
@@ -257,6 +306,7 @@ class _HqShellState extends State<HqShell> {
         HqSection.people => PeopleScreen(data: _data),
         HqSection.reports => ReportsScreen(data: _data),
         HqSection.restores => RestoresScreen(data: _data),
+        HqSection.messages => MessagesScreen(data: _data),
         HqSection.ideas => IdeasScreen(data: _data),
         HqSection.leads => LeadsScreen(data: _data),
         HqSection.websites => WebsitesScreen(services: _services),

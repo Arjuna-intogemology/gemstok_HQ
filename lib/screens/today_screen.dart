@@ -8,6 +8,7 @@ import '../shell/sections.dart';
 import '../widgets/format.dart';
 import '../widgets/screen_frame.dart';
 import '../widgets/source_line.dart';
+import 'needs_you.dart';
 
 /// Today: sign-ups, active people, credits bought (today / last 7 days) + one health check.
 class TodayScreen extends StatelessWidget {
@@ -86,9 +87,18 @@ class TodayScreen extends StatelessWidget {
         final row = data.rows(Q.today)?.firstOrNull;
         final at = data.loadedAt(Q.today) ?? DateTime.now();
         final renewals = RenewalsBanner(onOpen: onOpenRenewals ?? () {});
-        if (row == null) return [renewals];
+        final rp = data.rows(Q.traderReports), rs = data.rows(Q.mkvStoneReports), rq = data.rows(Q.restoreRequests);
+        final needs = NeedsYou(
+          onOpen: (s) => onOpenSection?.call(s),
+          reports: rp == null
+              ? null
+              : rp.where((r) => r['status'] == 'open').length + (rs ?? const []).where((r) => r['status'] == 'open').length,
+          restores: rq?.where((r) => r['status'] == 'pending').length,
+        );
+        if (row == null) return [needs, renewals];
         final orphans = (row['logins_without_member'] as int?) ?? 0;
         return [
+          needs,
           renewals,
           Wrap(
             spacing: 14,

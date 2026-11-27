@@ -226,6 +226,16 @@ order by created_at desc
 limit 200
 ''', optional: true);
 
+  /// Guest stone reports (not signed in) — the phone to call them back. Only works after
+  /// manikvault-data sql/2026-11-21_guest_stone_reports; until then it fails quietly.
+  static const stoneReportGuests = HqQuery('stone_report_guests', 'mkv', 'ManiKVault data · stone_reports (guests)', '''
+select id::text as id, guest_phone
+from public.stone_reports
+where reporter_id is null
+order by created_at desc
+limit 200
+''', optional: true);
+
   static const postReportDetails = HqQuery('post_report_details', 'gemmit', 'Gemmit · post_reports', '''
 select id::text as id, reporter_id::text as reporter_id, additional_details as details
 from public.post_reports
@@ -401,6 +411,37 @@ select from_tag as tag, count(*)::int as signups
 from public.member_signup
 where from_tag is not null
 group by from_tag
+''');
+
+  /// Who signed up through each campaign link (Gemstok · member_signup.from_tag + members) — the people
+  /// behind "sign-ups". Empty until the apps send the tag (Android install referrer / in-app scan).
+  static const campaignPeople = HqQuery('campaign_people', 'gemstok', 'Gemstok · member_signup + members', '''
+select s.from_tag as tag, m.gemstok_id as gsm, m.name, s.app, s.device_os as device, s.created_at as at
+from public.member_signup s
+join public.members m on m.id = s.member_id
+where s.from_tag is not null
+order by s.created_at desc
+limit 2000
+''', optional: true);
+
+  /// Which app(s) each member uses — Messages: "send to people who use <app>".
+  /// From app opens (login_history), the app they joined in (member_signup) and the last app seen (members).
+  /// Members with none of these joined before any of that was recorded → ManiKVault (the only app then), marked guessed.
+  static const appUsers = HqQuery('app_users', 'gemstok', 'Gemstok · login_history, member_signup, members', '''
+with apps as (
+  select member_id, lower(app) as app from public.login_history
+  union
+  select member_id, lower(app) from public.member_signup
+  union
+  select id, lower(last_seen_app) from public.members where last_seen_app is not null and last_seen_app <> ''
+)
+select m.id::text as member_id,
+       coalesce(replace(a.app, 'gembroker', 'gem_broker'), 'manikvault') as app,
+       (a.app is null) as guessed
+from public.members m
+left join apps a on a.member_id = m.id
+where coalesce(m.is_deleted, false) = false
+  and m.gemstok_id like 'GSM-%'
 ''');
 
   // ================================================================ Quvlet video / TraceGems

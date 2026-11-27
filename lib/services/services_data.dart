@@ -38,6 +38,14 @@ const hqServices = [
     [ServiceField('email', 'Admin e-mail'), ServiceField('password', 'Admin password', secret: true)],
   ),
   ServiceInfo(
+    'broadcast',
+    'Team messages',
+    'Lets HQ → Messages send as Gemstok Team (GSM-000001) to everyone or to people you pick.',
+    'The value of the BROADCAST_ADMIN_KEY secret in the Chat project (you saved it in ~/.zshrc and the Passwords '
+        'app on 23 Sept). Every send still asks for Touch ID.',
+    [ServiceField('key', 'Broadcast key', secret: true)],
+  ),
+  ServiceInfo(
     'cloudflare',
     'Cloudflare',
     'Visits per day for each website (Websites).',
@@ -120,6 +128,10 @@ class ServicesData extends ChangeNotifier {
   // Google Play: package → rows of Play's install report (this + last month)
   final playInstalls = <String, List<Map<String, String>>>{};
   final playReviews = <String, List<Map<String, dynamic>>>{};
+  // Google Play: when no install report was found — what HQ looked for + what's really in the bucket
+  String? playLookedFor;
+  List<String>? playFiles;
+  String? playFilesError;
   // AdMob: rows (date, app, earnings, impressions, clicks)
   var admobRows = <Map<String, dynamic>>[];
 
@@ -163,6 +175,8 @@ class ServicesData extends ChangeNotifier {
           await _admob(k);
         case 'blogadmin':
           await BlogApi.check();
+        case 'broadcast':
+          break; // nothing to load — the key is only used when you send
       }
       st.error = null;
       st.loadedAt = DateTime.now();
@@ -221,12 +235,23 @@ class ServicesData extends ChangeNotifier {
     final months = [ym(DateTime(now.year, now.month - 1)), ym(now)];
     playInstalls.clear();
     playReviews.clear();
+    playLookedFor = 'gs://$bucket/stats/installs/installs_<package>_${months.last}_overview.csv';
+    playFiles = null;
+    playFilesError = null;
     for (final p in pk.isEmpty ? defaultPackages : pk) {
       playInstalls[p] = [for (final m in months) ...await GooglePlay.installs(t, bucket, p, m)];
       try {
         playReviews[p] = await GooglePlay.reviews(t, p);
       } catch (_) {
         playReviews[p] = const []; // reviews need the Android Developer API; installs still show
+      }
+    }
+    if (playInstalls.values.every((rows) => rows.isEmpty)) {
+      try {
+        final all = await GooglePlay.listFiles(t, bucket, 'stats/installs/');
+        playFiles = all.isEmpty ? await GooglePlay.listFiles(t, bucket, '') : all;
+      } catch (e) {
+        playFilesError = '$e';
       }
     }
   }

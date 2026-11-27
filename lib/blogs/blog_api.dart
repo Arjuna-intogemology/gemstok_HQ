@@ -15,6 +15,11 @@ class BlogSite {
   final String Function(String slug) postUrl;
   final bool dailyGem; // intoGEMOLOGY posts have a "daily gem" field
 
+  /// The site's tabs. A fixed list = the site only has these tabs (intoGEMOLOGY: lower case, exactly these).
+  /// Empty = the site makes a tab from every category used (gemstok.com, Quvlet, Gemmit) or has no tabs (ManiKVault).
+  List<String> get fixedCategories => id == 'intogemology' ? const ['market', 'education', 'sourcing', 'trade'] : const [];
+  bool get hasTabs => id != 'manikvault';
+
   static final all = [
     BlogSite('intogemology', 'intoGEMOLOGY', 'blogs', 'title', 'intogemology/', 'https://www.intogemology.com/dailygems.html',
         (s) => 'https://www.intogemology.com/dailygem-post.html?post=${Uri.encodeComponent(s)}',
@@ -41,7 +46,7 @@ class BlogApi {
   static const _anon =
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd0bHZsdW1wZ2J6dHBqdGZua2RuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM0NTMwMDcsImV4cCI6MjA4OTAyOTAwN30.WLxCSdNrd5KWrvUPKvvDEy2SXirkjhB4B0pGzbQS7AA';
   static const bucket = 'blog-images';
-  static final _tables = {for (final b in BlogSite.all) b.table};
+  static final _tables = {for (final b in BlogSite.all) b.table, 'blog_categories'};
 
   static String? _token;
   static DateTime? _until;
@@ -79,10 +84,29 @@ class BlogApi {
     return 'signed in as $signedInAs';
   }
 
+  /// One retry when the connection itself fails (slow network / server busy) — the request never
+  /// reached the server, so trying again can't double anything.
   static Future<(int, String)> _send(String method, Uri uri,
       {Object? json, List<int>? bytes, String? contentType, Map<String, String>? extra, bool withUser = true}) async {
+    try {
+      return await _send1(method, uri,
+          json: json, bytes: bytes, contentType: contentType, extra: extra, withUser: withUser);
+    } on SocketException {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      try {
+        return await _send1(method, uri,
+            json: json, bytes: bytes, contentType: contentType, extra: extra, withUser: withUser);
+      } on SocketException {
+        throw const BlogError('Couldn\'t reach the IntoGemology server (no answer, tried twice). '
+            'Check the internet and try again — nothing was changed.');
+      }
+    }
+  }
+
+  static Future<(int, String)> _send1(String method, Uri uri,
+      {Object? json, List<int>? bytes, String? contentType, Map<String, String>? extra, bool withUser = true}) async {
     if (uri.host != host) throw const BlogError('HQ only writes blogs to the IntoGemology database.');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
     try {
       final req = await client.openUrl(method, uri);
       req.headers.set('apikey', _anon);
@@ -108,6 +132,10 @@ class BlogApi {
   }
 
   static String _friendly(int code, String body) {
+    if (body.contains('EntityTooLarge') || body.contains('"413"') || code == 413) {
+      return 'Still too big for the blog-images storage limit, even after HQ made a smaller copy. '
+          'Use a smaller picture, or raise the limit: Supabase → IntoGemology → Storage → blog-images → Edit bucket.';
+    }
     if (RegExp('row-level security|permission denied|violates', caseSensitive: false).hasMatch(body) || code == 403) {
       return 'Not allowed — this login is not a blog admin in the database.';
     }
@@ -123,6 +151,41 @@ class BlogApi {
   }
 
   /// All posts of a blog, drafts first, then newest published.
+  // ---- tabs (blog_categories, Websites sql/2026-11-27_blog_categories) ----
+
+  /// This blog's tabs, in order (hidden ones too — admins see all). null = the table isn't there yet.
+  static Future<List<BlogTab>?> tabs(BlogSite b) async {
+    final (code, body) = await _send('GET',
+        _rest('blog_categories', {'select': '*', 'blog': 'eq.${b.id}', 'order': 'sort.asc,label.asc'}));
+    if (code == 404 || body.contains('PGRST205') || body.contains('does not exist')) return null;
+    return [for (final r in _rows(code, body)) BlogTab.fromJson(r)];
+  }
+
+  static Future<void> addTab(BlogSite b, BlogTab t) async {
+    final (code, body) = await _send('POST', _rest('blog_categories'),
+        json: {'blog': b.id, 'code': t.code, 'label': t.label, 'sort': t.sort, 'visible': t.visible},
+        extra: {'Prefer': 'return=representation'});
+    _rows(code, body, mustChange: true);
+  }
+
+  static Future<void> changeTab(BlogTab t) async {
+    final (code, body) = await _send('PATCH', _rest('blog_categories', {'id': 'eq.${t.id}'}),
+        json: {'label': t.label, 'sort': t.sort, 'visible': t.visible}, extra: {'Prefer': 'return=representation'});
+    _rows(code, body, mustChange: true);
+  }
+
+  static Future<void> removeTab(BlogTab t) async {
+    final (code, body) = await _send('DELETE', _rest('blog_categories', {'id': 'eq.${t.id}'}),
+        extra: {'Prefer': 'return=representation'});
+    _rows(code, body, mustChange: true);
+  }
+
+  /// "Market Watch!" → market-watch (what posts store; a–z 0–9 -)
+  static String tabCode(String label) {
+    final c = slugify(label).replaceAll(RegExp(r'^-+|-+$'), '');
+    return c.length > 40 ? c.substring(0, 40) : c;
+  }
+
   static Future<List<Map<String, dynamic>>> posts(BlogSite b) async {
     final (code, body) =
         await _send('GET', _rest(b.table, {'select': '*', 'order': 'published_at.desc.nullsfirst'}));
@@ -165,6 +228,65 @@ class BlogApi {
     return 'https://$host/storage/v1/object/public/$bucket/$path';
   }
 
+  /// Every picture already in blog-images (all 5 blogs' folders), newest first — for the Picture library
+  /// and the duplicate check. Read-only.
+  static Future<List<StoredPicture>> pictures() async {
+    final out = <StoredPicture>[];
+    final folders = {for (final b in BlogSite.all) b.folder};
+    for (final f in folders) {
+      final (code, body) = await _send('POST', Uri.https(host, '/storage/v1/object/list/$bucket'), json: {
+        'prefix': f.replaceAll('/', ''),
+        'limit': 1000,
+        'offset': 0,
+        'sortBy': {'column': 'created_at', 'order': 'desc'},
+      });
+      if (code != 200) throw BlogError('Picture list: ${_friendly(code, body)}');
+      for (final r in jsonDecode(body) as List) {
+        final m = Map<String, dynamic>.from(r as Map);
+        if (m['id'] == null) continue; // a folder, not a file
+        final meta = Map<String, dynamic>.from((m['metadata'] as Map?) ?? const {});
+        final path = '$f${m['name']}';
+        out.add(StoredPicture(
+          path: path,
+          url: 'https://$host/storage/v1/object/public/$bucket/$path',
+          blogFolder: f,
+          size: (meta['size'] as num?)?.toInt() ?? 0,
+          etag: '${meta['eTag'] ?? ''}'.replaceAll('"', '').toLowerCase(),
+          createdAt: DateTime.tryParse('${m['created_at']}'),
+        ));
+      }
+    }
+    out.sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
+    return out;
+  }
+
+  /// Deletes one picture from blog-images (needs Websites sql/2026-11-27_blog_images_delete).
+  /// Storage answers "OK" with an empty list when the rules say no — that's reported as not allowed.
+  static Future<void> deletePicture(String path) async {
+    final (code, body) = await _send('DELETE', Uri.https(host, '/storage/v1/object/$bucket'), json: {
+      'prefixes': [path]
+    });
+    if (code != 200) throw BlogError('Delete failed: ${_friendly(code, body)}');
+    final gone = jsonDecode(body);
+    if (gone is! List || gone.isEmpty) {
+      throw const BlogError('Not deleted — this login may not delete pictures yet '
+          '(run Websites sql/2026-11-27_blog_images_delete).');
+    }
+  }
+
+  /// Which posts (any of the 5 blogs, drafts too) use this picture — as featured image or inside the text.
+  static Future<List<String>> postsUsing(String url) async {
+    final out = <String>[];
+    for (final b in BlogSite.all) {
+      for (final p in await posts(b)) {
+        if ('${p['featured_image'] ?? ''}' == url || '${p['content'] ?? ''}'.contains(url)) {
+          out.add('${b.label}: "${p['title']}"');
+        }
+      }
+    }
+    return out;
+  }
+
   /// Same rule as the site admin pages: lower case, keep a–z 0–9 spaces and dashes, spaces → dashes.
   static String slugify(String s) => s
       .toLowerCase()
@@ -179,4 +301,34 @@ class BlogError implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+/// One file in blog-images.
+class StoredPicture {
+  const StoredPicture(
+      {required this.path, required this.url, required this.blogFolder, required this.size, required this.etag, this.createdAt});
+  final String path; // e.g. intogemology/1795197693067-screenshot.jpg
+  final String url; // public link
+  final String blogFolder; // '' = ManiKVault (root), 'gemstok/', …
+  final int size;
+  final String etag; // the file's fingerprint (MD5 for normal uploads)
+  final DateTime? createdAt;
+}
+
+/// One tab of a blog (a row of blog_categories).
+class BlogTab {
+  BlogTab({this.id = '', required this.code, required this.label, this.sort = 100, this.visible = true});
+  final String id; // '' = new, not saved yet
+  final String code; // what posts store in "category" — never changes
+  String label;
+  int sort;
+  bool visible;
+
+  static BlogTab fromJson(Map<String, dynamic> j) => BlogTab(
+        id: '${j['id']}',
+        code: '${j['code']}',
+        label: '${j['label']}',
+        sort: (j['sort'] as num?)?.toInt() ?? 100,
+        visible: j['visible'] != false,
+      );
 }

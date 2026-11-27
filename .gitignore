@@ -52,3 +52,5 @@ app.*.map.json
 
 # Campaign links can be per person (names of agents / brokers) — keep them on the Mac
 leads/campaigns.json
+# printed QR codes are named after people too
+leads/qr/

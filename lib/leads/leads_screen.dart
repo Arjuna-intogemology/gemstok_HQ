@@ -17,6 +17,7 @@ import '../settings/key_store.dart';
 import '../widgets/format.dart';
 import '../widgets/screen_frame.dart';
 import 'campaign_store.dart';
+import 'lead_names_code.dart';
 import 'qr_export.dart';
 import '../widgets/dispose_later.dart';
 
@@ -49,7 +50,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
   @override
   void initState() {
     super.initState();
-    widget.data.use(const [Q.campaignVisits, Q.campaignSignups, Q.memberNames, Q.agents]);
+    widget.data.use(const [Q.campaignVisits, Q.campaignSignups, Q.campaignPeople, Q.memberNames, Q.agents]);
     _load();
   }
 
@@ -268,7 +269,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
         Row(children: [
           Expanded(child: Text('Leads', style: jost(26, weight: 600))),
           OutlinedButton(
-            onPressed: () => widget.data.refresh(const [Q.campaignVisits, Q.campaignSignups]),
+            onPressed: () => widget.data.refresh(const [Q.campaignVisits, Q.campaignSignups, Q.campaignPeople, Q.agents]),
             child: const Text('Refresh'),
           ),
         ]),
@@ -328,6 +329,11 @@ class _LeadsScreenState extends State<LeadsScreen> {
               onChanged: (v) => setState(() => _site = v ?? _site),
             ),
             FilledButton(onPressed: _add, child: const Text('Create link')),
+            OutlinedButton.icon(
+              onPressed: _namesToPhone,
+              icon: const Icon(Icons.phone_android, size: 18),
+              label: const Text('Names to phone'),
+            ),
           ]),
         ),
         const SizedBox(height: 12),
@@ -417,6 +423,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
                 OutlinedButton(onPressed: () => _copy(c.link, 'Link'), child: const Text('Copy link')),
                 OutlinedButton(onPressed: () => _copy(c.qrLink, 'QR link'), child: const Text('Copy QR link')),
                 FilledButton(onPressed: () => _savePng(c), child: const Text('Save QR for print')),
+                TextButton(onPressed: () => _editCampaign(c), child: const Text('Edit')),
                 TextButton(
                   onPressed: () async {
                     c.active = !c.active;
@@ -431,13 +438,139 @@ class _LeadsScreenState extends State<LeadsScreen> {
                 ),
               ]),
               const SizedBox(height: 6),
-              Text(_numbers(c), style: jost(13, weight: 500)),
+              InkWell(
+                onTap: () => setState(() => _openSignups.contains(c.tag) ? _openSignups.remove(c.tag) : _openSignups.add(c.tag)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text.rich(TextSpan(children: [
+                    TextSpan(text: _numbers(c), style: jost(13, weight: 500)),
+                    TextSpan(
+                        text: _openSignups.contains(c.tag) ? '  ▴ hide names' : '  ▾ who signed up',
+                        style: jost(13, weight: 600, color: HqColors.accent)),
+                  ])),
+                ),
+              ),
+              ..._signupPeople(c),
               if (c.isPerson) _agentBlock(c),
             ]),
           ),
         ]),
       ),
     );
+  }
+
+  /// Edit a lead: name, where it's used, notes, place / person, and the member it belongs to.
+  /// The tag (and so the link + printed QR) never changes — clicks and sign-ups stay with it.
+  Future<void> _editCampaign(Campaign c) async {
+    final name = TextEditingController(text: c.name);
+    final where = TextEditingController(text: c.where);
+    final notes = TextEditingController(text: c.notes);
+    final find = TextEditingController();
+    var kind = c.kind;
+    var gsm = c.memberGsm;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final q = find.text.trim().toLowerCase();
+        final hits = q.length < 2
+            ? const <Map<String, dynamic>>[]
+            : (widget.data.rows(Q.memberNames) ?? const <Map<String, dynamic>>[])
+                .where((m) => '${m['name']} ${m['username'] ?? ''} ${m['gemstok_id']}'.toLowerCase().contains(q))
+                .take(6)
+                .toList();
+        return AlertDialog(
+          title: Text('Edit lead · ${c.tag}', style: jost(18, weight: 600)),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
+                const SizedBox(height: 8),
+                TextField(controller: where, decoration: const InputDecoration(labelText: 'Where it\'s used')),
+                const SizedBox(height: 8),
+                TextField(controller: notes, minLines: 1, maxLines: 4, decoration: const InputDecoration(labelText: 'Notes')),
+                const SizedBox(height: 12),
+                Choice<String>(
+                  options: const {'place': 'A place', 'person': 'A person'},
+                  value: kind,
+                  onChanged: (v) => setD(() => kind = v),
+                ),
+                if (kind == 'person') ...[
+                  const SizedBox(height: 10),
+                  Text(gsm.isEmpty ? 'Not linked to a member.' : 'Member: $gsm',
+                      style: jost(13, weight: 600, color: gsm.isEmpty ? HqColors.muted : HqColors.accent)),
+                  TextField(
+                    controller: find,
+                    onChanged: (_) => setD(() {}),
+                    decoration: const InputDecoration(labelText: 'Link to a member: name, username or GSM ID'),
+                  ),
+                  for (final m in hits)
+                    ListTile(
+                      dense: true,
+                      title: Text('${m['name']}'),
+                      trailing: Text('${m['gemstok_id']}', style: jost(12, color: HqColors.muted)),
+                      onTap: () => setD(() {
+                        gsm = '${m['gemstok_id']}';
+                        find.clear();
+                      }),
+                    ),
+                  if (gsm.isNotEmpty)
+                    TextButton(onPressed: () => setD(() => gsm = ''), child: const Text('Unlink member')),
+                ],
+                const SizedBox(height: 8),
+                Text('The tag "${c.tag}" stays the same, so the link and any printed QR keep working.',
+                    style: jost(12, color: HqColors.muted)),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        );
+      }),
+    );
+    if (ok == true && name.text.trim().isNotEmpty) {
+      c
+        ..name = name.text.trim()
+        ..where = where.text.trim()
+        ..notes = notes.text.trim()
+        ..kind = kind
+        ..memberGsm = kind == 'person' ? gsm : '';
+      await _save();
+    }
+    disposeLater([name, where, notes, find]);
+  }
+
+  /// The people who signed up through this link (name · GSM · app · phone · date).
+  List<Widget> _signupPeople(Campaign c) {
+    final people = (widget.data.rows(Q.campaignPeople) ?? const []).where((r) => r['tag'] == c.tag).toList();
+    final open = _openSignups.contains(c.tag);
+    if (!open) return const [];
+    if (people.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+              widget.data.rows(Q.campaignPeople) == null
+                  ? 'Names can\'t load right now (Gemstok).'
+                  : 'Nobody has signed up through this link yet. Clicks are counted now; names appear once the apps '
+                      'send the tag (Android: next app update · iPhone: the in-app scan).',
+              style: jost(12, color: HqColors.muted)),
+        ),
+      ];
+    }
+    return [
+      Text('Signed up through this link (${people.length}):', style: jost(12, weight: 600, color: HqColors.muted)),
+        for (final p in people)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+                '${p['name'] ?? '–'} · ${p['gsm'] ?? ''} · ${p['app'] ?? '?'} (${p['device'] ?? '?'}) · '
+                '${fmtDate(p['at'] as DateTime?)}',
+                style: jost(13)),
+          ),
+    ];
   }
 
   // ------------------------------------------------------------------ approved agents (QR referrals)
@@ -449,6 +582,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
   }
 
   final Set<String> _openPeople = {}; // agents whose "brought in" list is open
+  final Set<String> _openSignups = {}; // campaign tags whose sign-up list is open
   bool _agentBusy = false;
 
   /// Confirm → Touch ID → hq_operator function → action log → reload.
@@ -582,6 +716,31 @@ class _LeadsScreenState extends State<LeadsScreen> {
 
   String _suggest(String name) =>
       _kind == 'person' ? CampaignStore.suggestPersonTag(name) : CampaignStore.suggestTag(name);
+
+  /// One QR with your campaign names → scan it in HQ Mini (Leads → Copy names from Mac).
+  Future<void> _namesToPhone() async {
+    final code = LeadNamesCode.encode(_list);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Lead names → phone', style: jost(18, weight: 600)),
+        content: SizedBox(
+          width: 380,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (code.length > LeadNamesCode.maxChars)
+              Text('Too many names for one QR (${code.length} characters) — tell Claude.', style: jost(14, color: HqColors.bad))
+            else
+              QrImageView(data: code, size: 300, backgroundColor: Colors.white),
+            const SizedBox(height: 10),
+            Text('On the phone: HQ Mini → Leads → Copy names from Mac → point the camera here.\n'
+                '${_live.length} campaigns · names only, no links or people who signed up.',
+                style: jost(13, color: HqColors.muted)),
+          ]),
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done'))],
+      ),
+    );
+  }
 
   List<Campaign> get _live => _list.where((c) => !c.removed).toList();
 

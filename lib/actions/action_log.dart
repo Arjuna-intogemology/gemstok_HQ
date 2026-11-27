@@ -5,8 +5,11 @@ import 'dart:io';
 ///   ~/Library/Application Support/gemstok_hq/actions.log
 /// what, when, the exact values, and whether it worked. Never keys or passwords.
 class ActionLog {
-  static File get _file =>
-      File('${Platform.environment['HOME']}/Library/Application Support/gemstok_hq/actions.log');
+  /// HQ Mini (phone) sets this to its own app folder at start. null = the Mac path above.
+  static String? baseOverride;
+  static File get _file => File(baseOverride != null
+      ? '$baseOverride/actions.log'
+      : '${Platform.environment['HOME']}/Library/Application Support/gemstok_hq/actions.log');
 
   static Future<void> write(String action, Map<String, Object?> details, {required bool ok, String? error}) async {
     try {

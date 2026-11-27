@@ -35,6 +35,16 @@ class GooglePlay {
   static String bucketOf(String uriOrName) =>
       uriOrName.trim().replaceFirst('gs://', '').split('/').first;
 
+  /// File names in the reports bucket under [prefix] (read-only) — shown when no install report was found,
+  /// so you can see what Play actually put there.
+  static Future<List<String>> listFiles(String token, String bucket, String prefix) async {
+    final j = await Web.getJson(
+        'Google Play reports (list)',
+        Uri.https('storage.googleapis.com', '/storage/v1/b/$bucket/o', {'prefix': prefix, 'maxResults': '200'}),
+        headers: {'Authorization': 'Bearer $token'}) as Map;
+    return [for (final i in (j['items'] as List? ?? const [])) '${(i as Map)['name']}'];
+  }
+
   /// Play's install report rows for one app and one month (YYYYMM). Empty if the file isn't there yet.
   static Future<List<Map<String, String>>> installs(String token, String bucket, String pkg, String yyyymm) async {
     final object = 'stats/installs/installs_${pkg}_${yyyymm}_overview.csv';
@@ -42,8 +52,13 @@ class GooglePlay {
     try {
       bytes = await Web.getBytes(
           'Google Play reports',
-          Uri.https('storage.googleapis.com', '/storage/v1/b/$bucket/o/${Uri.encodeComponent(object)}',
-              {'alt': 'media'}),
+          // pathSegments: the "/" inside the file name becomes %2F exactly once. (Uri.https with an already
+          // encoded name turned %2F into %252F → Google answered 404 for every file → all zeros.)
+          Uri(
+              scheme: 'https',
+              host: 'storage.googleapis.com',
+              pathSegments: ['storage', 'v1', 'b', bucket, 'o', object],
+              queryParameters: {'alt': 'media'}),
           headers: {'Authorization': 'Bearer $token'});
     } on WebError catch (e) {
       if (e.message.contains('404')) return [];
@@ -52,11 +67,38 @@ class GooglePlay {
     final text = _decode(bytes);
     final lines = const LineSplitter().convert(text).where((l) => l.trim().isNotEmpty).toList();
     if (lines.isEmpty) return [];
-    final head = lines.first.split(',').map((h) => h.trim()).toList();
+    final head = _cells(lines.first);
     return [
       for (final l in lines.skip(1))
-        {for (var i = 0; i < head.length; i++) head[i]: (l.split(',').elementAtOrNull(i) ?? '').trim()},
+        {for (var i = 0; i < head.length; i++) head[i]: _cells(l).elementAtOrNull(i) ?? ''},
     ];
+  }
+
+  /// One CSV line → cells. Handles "quoted, values", doubled "" quotes and a leading byte-order mark,
+  /// which Play's newer report files use (a BOM on "Date" made every row look date-less → all zeros).
+  static List<String> _cells(String line) {
+    final l = line.replaceFirst('\uFEFF', '');
+    final out = <String>[];
+    final cur = StringBuffer();
+    var quoted = false;
+    for (var i = 0; i < l.length; i++) {
+      final c = l[i];
+      if (c == '"') {
+        if (quoted && i + 1 < l.length && l[i + 1] == '"') {
+          cur.write('"');
+          i++;
+        } else {
+          quoted = !quoted;
+        }
+      } else if (c == ',' && !quoted) {
+        out.add(cur.toString().trim());
+        cur.clear();
+      } else {
+        cur.write(c);
+      }
+    }
+    out.add(cur.toString().trim());
+    return out;
   }
 
   /// Play's CSV files are UTF-16 (little-endian, with a BOM).
@@ -65,7 +107,11 @@ class GooglePlay {
       final units = <int>[for (var i = 2; i + 1 < b.length; i += 2) b[i] | (b[i + 1] << 8)];
       return String.fromCharCodes(units);
     }
-    return utf8.decode(b, allowMalformed: true);
+    if (b.length >= 2 && b[0] == 0xFE && b[1] == 0xFF) {
+      final units = <int>[for (var i = 2; i + 1 < b.length; i += 2) (b[i] << 8) | b[i + 1]];
+      return String.fromCharCodes(units);
+    }
+    return utf8.decode(b, allowMalformed: true); // a UTF-8 BOM is removed in _cells
   }
 
   /// Reviews with text from the last 7 days (that's all the Play API gives).

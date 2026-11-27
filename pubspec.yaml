@@ -16,6 +16,15 @@ dependencies:
   qr_flutter: ^4.1.0               # campaign QR codes
   dart_jsonwebtoken: ">=2.14.0 <4.0.0"  # signs App Store Connect + Google tokens (on this Mac)
   webview_flutter: ^4.13.0          # Renewals → Email: log in to Zoho inside HQ (keeps free mailboxes alive)
+  crypto: ^3.0.6                    # picture fingerprints (MD5) — same on the Mac and the phone
+
+  # ---- HQ Mini (Android phone only — lib/mobile/). The Mac app never calls these.
+  path_provider: ^2.1.5             # the phone's own app folder (drafts, action log)
+  image_picker: ^1.1.2              # pick a blog picture from the phone's gallery
+  flutter_image_compress: ^2.5.1    # web copy of a picture on the phone (WebP)
+  flutter_local_notifications: ^22.3.3  # alerts: restore requests, reports, sign-ups
+  workmanager: ^0.10.2              # checks every ~15 min in the background (counts only)
+  mobile_scanner: ^7.3.0            # scan the lead-names QR from Mac HQ
 
 dev_dependencies:
   flutter_test:
